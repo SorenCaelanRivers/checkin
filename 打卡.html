@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>打卡</title>
+<link rel="manifest" href="打卡.webmanifest">
+<link rel="icon" href="打卡图标.svg" type="image/svg+xml">
+<meta name="theme-color" content="#f6f4f1">
+<style>
+  :root{
+    --bg:#f6f4f1; --card:#ffffff; --ink:#2f3330; --ink-2:#7b8179; --line:#e8e4de;
+    --sky-1:#faf8f5; --sky-2:#f1eee9;
+    --off:#eeeae4; --warm:#c9a227;
+    --c1:#5c7f6e; --c2:#7d7aa6; --c3:#c08a5a; --c4:#8a9a5b; --c5:#a86b7f;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; padding:28px 18px 60px; color:var(--ink);
+    font-family:-apple-system,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;
+    line-height:1.65;
+    background:var(--sky-2);
+    min-height:100vh;
+  }
+  /* 两层背景：gradient 不能 transition，只能叠两层做淡入淡出 */
+  .bg{position:fixed; inset:0; z-index:-2; pointer-events:none;
+    background:linear-gradient(180deg, var(--sky-1) 0%, var(--sky-2) 100%) no-repeat;
+    background-size:100% 100%;}
+  .bg.b{opacity:0; transition:opacity 1200ms ease;}
+  .bg.b.show{opacity:1;}
+  @media (prefers-reduced-motion: reduce){
+    .bg.b{transition:none}
+  }
+  /* 极淡的纸纹：大面积纯色会显假，加一点点颗粒就"实"了 */
+  body::before{
+    content:""; position:fixed; inset:0; pointer-events:none; z-index:0;
+    opacity:.035;
+    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/></filter><rect width='120' height='120' filter='url(%23n)' opacity='0.6'/></svg>");
+    background-size:120px 120px;
+  }
+  .wrap{position:relative; z-index:1}
+  .wrap{max-width:760px;margin:0 auto}
+  header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:18px}
+  h1{font-size:19px;font-weight:600;margin:0;letter-spacing:.5px}
+  .today{font-size:13px;color:var(--ink-2)}
+  .progress{font-size:13px;color:var(--ink-2)}
+  .card{background:rgba(255,255,255,.86);border:1px solid rgba(232,228,222,.9);border-radius:14px;
+    padding:16px 18px;margin-bottom:14px;
+    box-shadow:0 1px 2px rgba(90,80,70,.04), 0 8px 24px rgba(90,80,70,.03);
+    backdrop-filter:blur(2px);}
+  .habit{padding:14px 0;border-bottom:1px solid var(--line);--hc:var(--c1)}
+  .habit .l{min-width:0}
+  .habit .r{display:flex;flex-direction:column;align-items:center;gap:4px;flex:0 0 auto}
+  .habit:last-child{border-bottom:none}
+  .hrow{display:flex;align-items:center;gap:14px}
+  .emoji{font-size:22px;width:28px;text-align:center;cursor:pointer;flex:0 0 auto}
+  .name{flex:1;min-width:0}
+  .name b{font-weight:600;font-size:15px;cursor:text}
+  .sub{font-size:12px;color:var(--ink-2)}
+  .btn{
+    width:44px;height:44px;border-radius:50%;border:1.5px solid var(--line);background:#fff;
+    cursor:pointer;font-size:18px;color:#c9c4bc;display:flex;align-items:center;justify-content:center;
+    transition:.18s; flex:0 0 auto;
+  }
+  .btn:hover{border-color:var(--hc)}
+  .btn.on{background:var(--hc);border-color:var(--hc);color:#fff}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .heat{display:grid;grid-auto-flow:column;grid-template-rows:repeat(7,11px);
+    grid-auto-columns:11px;gap:3px;margin-top:10px}
+  .cell{width:11px;height:11px;border-radius:3px;background:var(--off);cursor:pointer}
+  .cell:hover{outline:1.5px solid #c9c4bc;outline-offset:1px}
+  .cell.on{background:var(--hc)}
+  .cell.today{outline:1.5px solid var(--warm);outline-offset:1px}
+  .cell.future{background:#f6f4f0;cursor:default}
+  .cell.future:hover{outline:none}
+  .cell.rest{background:#f7f5f1;box-shadow:inset 0 0 0 1px #e3ded7}
+  .stats{display:flex;gap:18px;margin-top:8px;font-size:12px;color:var(--ink-2);flex-wrap:wrap}
+  .stats b{color:var(--ink);font-weight:600;font-size:14px}
+  .row{display:flex;gap:8px;align-items:center;margin-top:6px}
+  input[type=text]{flex:1;padding:9px 11px;border:1px solid var(--line);border-radius:9px;font-size:14px;background:#fff;color:var(--ink)}
+  input[type=text]:focus{outline:none;border-color:#c6cfc9}
+  input[type=number]{width:52px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;font-size:12px}
+  button.plain{
+    padding:9px 14px;border:1px solid var(--line);background:#fff;border-radius:9px;cursor:pointer;
+    font-size:13px;color:var(--ink-2)
+  }
+  button.plain:hover{border-color:#c6cfc9;color:var(--ink)}
+  .foot{font-size:12px;color:var(--ink-2);margin-top:6px}
+  .chip{display:inline-block;padding:1px 9px;border:1px solid var(--line);border-radius:999px;
+    background:#fff;cursor:pointer;font-size:12px;color:var(--ink-2);margin-left:4px}
+  .chip.on{background:#eef2ef;border-color:#cfe0d6;color:#3c564b}
+  .chip i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;
+    vertical-align:-1px;border:1px solid rgba(0,0,0,.06)}
+  .link{color:#5c7f6e;cursor:pointer;text-decoration:none;border-bottom:1px dashed #cfe0d6}
+  .del{font-size:12px;color:#c8c1b8;cursor:pointer;margin-left:8px;opacity:0;transition:.15s}
+  .name:hover .del{opacity:1}
+  .del:hover{color:#b4544a}
+  .side{display:flex;flex-direction:column;align-items:center;gap:3px;flex:0 0 auto;min-width:56px}
+  .pct{text-align:center;line-height:1.1}
+  .pct b{font-size:14px;font-weight:600;color:var(--ink)}
+  .pct span{display:block;font-size:10px;color:#a8a299}
+  .btnlab{font-size:10px;color:#a8a299}
+  .heatwrap{margin-top:2px}
+  .tools{display:flex;align-items:center;gap:10px;margin-top:8px}
+  .tools .link{font-size:12px}
+  .planpanel{display:none;margin-top:8px}
+  .planpanel.open{display:block}
+  .empty{font-size:12px;color:#a8a299;margin-top:6px}
+  .rename{padding:2px 6px;border:1px solid #c6cfc9;border-radius:6px;font-size:15px;font-weight:600;
+    font-family:inherit;color:inherit;background:#fff;width:70%}
+  .cell:focus-visible,.mcell:focus-visible{outline:2px solid #8fa89b;outline-offset:1px}
+  .viewtabs{display:flex;gap:6px;margin-left:auto}
+  .viewtabs button{
+    font-size:12px;padding:3px 9px;border-radius:7px;border:1px solid var(--line);
+    background:#fff;color:var(--ink-2);cursor:pointer
+  }
+  .viewtabs button.on{background:#eef2ef;border-color:#cfe0d6;color:#3c564b}
+  .month{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:10px;font-size:11px;color:var(--ink-2)}
+  .month .mcell{aspect-ratio:1;border-radius:5px;background:var(--off);cursor:pointer}
+  .month .mcell.on{background:var(--hc)}
+  .month .mcell.today{outline:1.5px solid var(--warm);outline-offset:1px}
+  .month .mcell.future{background:#f6f4f0;cursor:default}
+  .month .wday{text-align:center;padding-bottom:2px}
+  /* 计划条 */
+  .plan{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;color:var(--ink-2);flex-wrap:wrap}
+  .plan .chip{
+    padding:2px 8px;border:1px solid var(--line);border-radius:999px;background:#fff;cursor:pointer;
+    font-size:12px;color:var(--ink-2)
+  }
+  .plan .chip.on{background:#eef2ef;border-color:#cfe0d6;color:#3c564b}
+  .plan .daydot{
+    width:20px;height:20px;line-height:18px;text-align:center;border:1px solid var(--line);
+    border-radius:50%;background:#fff;cursor:pointer;font-size:11px;color:var(--ink-2)
+  }
+  .plan .daydot.on{background:var(--hc);border-color:var(--hc);color:#fff}
+  .plan input[type=number]{display:none}
+  .plan.weekly input[type=number]{display:inline-block}
+  .plan .days{display:none;gap:3px}
+  .plan.days .days{display:flex}
+  #chartCard h2{font-size:14px;font-weight:600;margin:0 0 8px;color:var(--ink)}
+  #chart{width:100%;height:150px;display:block}
+  .chartlegend{font-size:12px;color:var(--ink-2);margin-top:6px}
+  @media (max-width:520px){ body{padding:18px 12px 40px} .hrow{gap:10px} .heat{gap:2px} .cell{width:9px;height:9px} }
+</style>
+</head>
+<body>
+<div class="bg a" id="bgA"></div>
+<div class="bg b" id="bgB"></div>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>打卡</h1>
+      <div class="today" id="today"></div>
+    </div>
+    <div class="progress" id="progress"></div>
+  </header>
+
+  <div class="card" id="list"></div>
+
+  <div class="card" id="chartCard">
+    <h2>最近 12 周</h2>
+    <canvas id="chart" width="1400" height="300"></canvas>
+    <div class="chartlegend" id="chartlegend"></div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <input type="text" id="newName" placeholder="加一个要打卡的（比如：散步 20 分钟）">
+      <button class="plain" id="add">加上</button>
+    </div>
+    <div class="foot">
+      数据只存在这台电脑的这个浏览器里。点格子能补昨天以前的。
+      <span class="link" id="export">导出一份</span> /
+      <span class="link" id="import">导入</span> /
+      <span class="link" id="reset">清空</span>
+    </div>
+    <div class="foot" id="skyRow" style="margin-top:10px">
+      底色：<span id="skyChips"></span>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  const KEY = 'habit-tracker.v1';
+  const DAY = 86400000;
+  const COLORS = ['c1','c2','c3','c4','c5'];
+  const EMOJIS = ['📺','📖','🧠','🏃','💧','🌿','✍️','🎧','🛏️','🍚'];
+  const WD = ['日','一','二','三','四','五','六'];
+
+  const DEFAULT = [
+    {emoji:'📺', name:'看一集 CLANNAD'},
+    {emoji:'📖', name:'读一会儿书'},
+    {emoji:'🧠', name:'九点半那 14 条'}
+  ];
+
+  // 六种底色：全部保持浅，字不会被糊掉
+  const PALETTES = {
+    auto:   { label:'跟着时间', dot:'#e8e4de' },
+    warm:   { label:'暖',   a:'#fcf9f4', b:'#efe8df', dot:'#efe2d2' },
+    cool:   { label:'冷',   a:'#f5f8f9', b:'#e8eeec', dot:'#dbe7e3' },
+    sea:    { label:'海',   a:'#f2f8fa', b:'#dceaf1', dot:'#cbe0e9' },
+    sakura: { label:'樱',   a:'#fef5f7', b:'#f5e4ea', dot:'#f1d4dd' },
+    rain:   { label:'雨',   a:'#f3f4f6', b:'#e1e4e9', dot:'#d5d8de' },
+    dusk:   { label:'暮',   a:'#fef4ec', b:'#efdbcd', dot:'#eccfbb' }
+  };
+
+  // 背景：跟着一天走（不联网），或者按手动选择
+  let skyMode = 'auto';
+  try{ skyMode = localStorage.getItem('checkin.sky') || 'auto'; }catch(e){}
+  let skyShowingB = false;
+
+  function skyColors(){
+    const p = PALETTES[skyMode];
+    if(p && p.a) return [p.a, p.b];
+    const h = new Date().getHours() + new Date().getMinutes()/60;
+    if(h < 6)  return ['#eceef2', '#e3e6ea'];   // 夜
+    if(h < 9)  return ['#f4f7f8', '#eef1ef'];   // 清晨
+    if(h < 16) return ['#fbf8f3', '#f2eee8'];   // 白天
+    if(h < 19) return ['#fdf4ec', '#f4e9e2'];   // 黄昏
+    return ['#f0eee9', '#e8e4de'];              // 入夜
+  }
+
+  // 渐变不能 transition：写到"背面"那一层，然后淡入它
+  function paintSky(instant){
+    const [a, b] = skyColors();
+    const A = document.getElementById('bgA'), B = document.getElementById('bgB');
+    if(!A || !B) return;
+    const from = skyShowingB ? B : A;   // 现在这层亮着
+    const to   = skyShowingB ? A : B;   // 换到另一层
+    // 一层柔光（左上）+ 一层上下渐变：有光源，颜色才不像一块平涂
+    to.style.background =
+      `radial-gradient(120% 80% at 18% -10%, rgba(255,255,255,.95) 0%, rgba(255,255,255,0) 62%),` +
+      `linear-gradient(180deg, ${a} 0%, ${b} 100%)`;
+    to.style.backgroundSize = '100% 100%';
+    to.style.backgroundRepeat = 'no-repeat';
+    to.classList.add('show');
+    from.classList.remove('show');      // 旧的必须淡出，否则两层都亮着，下一次切换看不出来
+    skyShowingB = !skyShowingB;
+  }
+
+  function setSkyMode(mode){
+    skyMode = mode;
+    try{ localStorage.setItem('checkin.sky', mode); }catch(e){}
+    document.querySelectorAll('.chip[data-mode]').forEach(c=>{
+      c.classList.toggle('on', c.dataset.mode === mode);
+    });
+    paintSky(false);
+  }
+
+
+  function todayKey(d){
+    const t = d ? new Date(d) : new Date();
+    const y = t.getFullYear(), m = String(t.getMonth()+1).padStart(2,'0'), dd = String(t.getDate()).padStart(2,'0');
+    return `${y}-${m}-${dd}`;
+  }
+  function parseKey(k){ const [y,m,d]=k.split('-').map(Number); return new Date(y,m-1,d); }
+
+  function planOf(h){
+    if(!h.plan) h.plan = {type:'daily'};
+    if(h.plan.type === 'weekly') h.plan.times = h.plan.times || 3;
+    if(h.plan.type === 'days' && !Array.isArray(h.plan.days)) h.plan.days = [1,2,3,4,5];
+    return h.plan;
+  }
+  // 这一天是不是"该打"的日子（只在 days 型有意义）
+  function expectedOn(h, key){
+    const p = planOf(h);
+    if(p.type === 'days') return p.days.includes(parseKey(key).getDay());
+    return true;
+  }
+
+  let state = load();
+  function load(){
+    try{
+      const raw = localStorage.getItem(KEY);
+      if(raw){
+        const s = JSON.parse(raw);
+        if(s && Array.isArray(s.habits)){
+          s.habits.forEach((h,i)=>{ if(!h.color) h.color = COLORS[i % COLORS.length]; planOf(h); });
+          return s;
+        }
+      }
+    }catch(e){}
+    return { v:1, habits: DEFAULT.map((h,i)=>({
+      id:'h'+i, emoji:h.emoji, name:h.name, createdAt:todayKey(), log:{},
+      color:COLORS[i%COLORS.length], plan:{type:'daily'} })) };
+  }
+  function save(){
+    try{ localStorage.setItem(KEY, JSON.stringify(state)); }
+    catch(e){ alert('存不进去了（可能是浏览器禁用了本地存储）。'); }
+  }
+
+  // 连续：每天型按天；指定星期型只数"该打的日子"；每周型按周
+  function streak(h){
+    const p = planOf(h);
+    if(p.type === 'weekly'){
+      let n = 0;
+      for(let w=0; w<60; w++){
+        const end = new Date(Date.now() - w*7*DAY);
+        const start = new Date(end.getTime() - 6*DAY);
+        let hit = 0;
+        for(let d=0; d<7; d++){
+          const k = todayKey(new Date(start.getTime() + d*DAY));
+          if(h.log[k]) hit++;
+        }
+        if(hit >= p.times) n++;
+        else if(w > 0) break;      // 本周没够不算断，从上周开始算
+      }
+      return n;
+    }
+    let n = 0, d = new Date(), guard = 0;
+    if(!h.log[todayKey(d)]) d = new Date(d.getTime() - DAY);
+    while(guard++ < 400){
+      const k = todayKey(d);
+      if(!expectedOn(h, k)){ d = new Date(d.getTime() - DAY); continue; }  // 不该打的日子跳过
+      if(h.log[k]){ n++; d = new Date(d.getTime() - DAY); }
+      else break;
+    }
+    return n;
+  }
+  function total(h){ return Object.keys(h.log).filter(k=>h.log[k]).length; }
+
+  // 完成率：分母是"该打的天数"
+  function rate(h, days){
+    const p = planOf(h);
+    if(p.type === 'weekly'){
+      let weeks = 0, hit = 0;
+      for(let w=0; w<Math.ceil(days/7); w++){
+        const end = new Date(Date.now() - w*7*DAY);
+        const start = new Date(end.getTime() - 6*DAY);
+        let c = 0;
+        for(let d=0; d<7; d++){
+          const k = todayKey(new Date(start.getTime() + d*DAY));
+          if(parseKey(k) < parseKey(h.createdAt)) continue;
+          if(h.log[k]) c++;
+        }
+        weeks++; hit += Math.min(c, p.times);
+      }
+      const denom = weeks * p.times;
+      return denom ? Math.round(hit*100/denom) : 0;
+    }
+    let hit = 0, all = 0;
+    for(let i=0;i<days;i++){
+      const d = new Date(Date.now() - i*DAY);
+      const k = todayKey(d);
+      if(parseKey(k) < parseKey(h.createdAt)) continue;
+      if(!expectedOn(h, k)) continue;
+      all++; if(h.log[k]) hit++;
+    }
+    return all ? Math.round(hit*100/all) : 0;
+  }
+
+  // 本周进度（周型用）
+  function weekProgress(h){
+    const p = planOf(h);
+    const now = new Date();
+    const start = new Date(now.getTime() - now.getDay()*DAY);
+    let c = 0;
+    for(let d=0; d<7; d++){
+      const k = todayKey(new Date(start.getTime() + d*DAY));
+      if(h.log[k]) c++;
+    }
+    return {hit:c, need:p.times||7};
+  }
+
+  function toggleDay(h, k){
+    const tk = todayKey();
+    if(k > tk) return;
+    if(h.log[k]) delete h.log[k]; else h.log[k] = true;
+    save(); refresh(h); drawChart();
+  }
+
+  function buildHeat(h, view, tk){
+    const box = document.createElement('div');
+    const frag = document.createDocumentFragment();
+    if(view === 'month'){
+      box.className = 'month';
+      WD.forEach(w=>{
+        const d = document.createElement('div'); d.className='wday'; d.textContent=w; frag.appendChild(d);
+      });
+      const now = new Date();
+      const first = new Date(now.getFullYear(), now.getMonth(), 1);
+      for(let i=0;i<first.getDay();i++){
+        const pad = document.createElement('div'); pad.className='mcell future'; frag.appendChild(pad);
+      }
+      const daysInMonth = new Date(now.getFullYear(), now.getMonth()+1, 0).getDate();
+      for(let d=1; d<=daysInMonth; d++){
+        const k = todayKey(new Date(now.getFullYear(), now.getMonth(), d));
+        const c = document.createElement('div');
+        const rest = !expectedOn(h,k);
+        c.className = 'mcell' + (h.log[k]?' on':'') + (k===tk?' today':'') + (k>tk?' future':'') + (rest?' rest':'');
+        c.title = `${k}${h.log[k]?' ✓':''}${rest?'（休息日）':''}`;
+        c.setAttribute('role','button'); c.tabIndex = k>tk ? -1 : 0;
+        c.setAttribute('aria-label', `${k} ${h.name}`);
+        c.onclick = ()=>toggleDay(h,k);
+        c.onkeydown = (e)=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); toggleDay(h,k); } };
+        frag.appendChild(c);
+      }
+    }else{
+      box.className = 'heat';
+      const WEEKS = 16;
+      const now = new Date();
+      const start = new Date(now.getTime() - (WEEKS*7 - 1)*DAY);
+      start.setDate(start.getDate() - start.getDay());
+      for(let i=0;i<WEEKS*7;i++){
+        const d = new Date(start.getTime() + i*DAY);
+        const k = todayKey(d);
+        const c = document.createElement('div');
+        const rest = !expectedOn(h,k);
+        c.className = 'cell' + (h.log[k]?' on':'') + (k===tk?' today':'') + (k>tk?' future':'') + (rest?' rest':'');
+        c.title = `${k}${h.log[k]?' ✓':''}${rest?'（休息日）':''}`;
+        c.setAttribute('role','button'); c.tabIndex = k>tk ? -1 : 0;
+        c.setAttribute('aria-label', `${k} ${h.name}`);
+        c.onclick = ()=>toggleDay(h,k);
+        c.onkeydown = (e)=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); toggleDay(h,k); } };
+        frag.appendChild(c);
+      }
+    }
+    box.appendChild(frag);
+    return box;
+  }
+
+  // 计划条：每天 / 每周 N 次 / 指定星期
+  function buildPlan(h){
+    const p = planOf(h);
+    const box = document.createElement('div');
+    box.className = 'plan' + (p.type==='weekly'?' weekly':'') + (p.type==='days'?' days':'');
+
+    [['daily','每天'],['weekly','每周'],['days','指定星期']].forEach(([t,label])=>{
+      const chip = document.createElement('span');
+      chip.className = 'chip' + (p.type===t?' on':'');
+      chip.textContent = label;
+      chip.onclick = ()=>{
+        p.type = t; save(); refresh(h); drawChart();
+      };
+      box.appendChild(chip);
+    });
+
+    const num = document.createElement('input');
+    num.type = 'number'; num.min = 1; num.max = 7; num.value = p.times || 3;
+    num.title = '每周几次';
+    num.onchange = ()=>{
+      p.times = Math.max(1, Math.min(7, parseInt(num.value,10) || 3));
+      save(); refresh(h); drawChart();
+    };
+    const unit = document.createElement('span');
+    unit.textContent = '次/周';
+    if(p.type==='weekly'){ box.appendChild(num); box.appendChild(unit); }
+
+    const days = document.createElement('div');
+    days.className = 'days';
+    WD.forEach((w,i)=>{
+      const dot = document.createElement('span');
+      dot.className = 'daydot' + ((p.days||[]).includes(i)?' on':'');
+      dot.textContent = w;
+      dot.onclick = ()=>{
+        if(!Array.isArray(p.days)) p.days = [];
+        if(p.days.includes(i)) p.days = p.days.filter(x=>x!==i);
+        else p.days.push(i);
+        save(); refresh(h); drawChart();
+      };
+      days.appendChild(dot);
+    });
+    if(p.type==='days') box.appendChild(days);
+    return box;
+  }
+
+  let views = {};
+  const nodes = {};
+
+  function renderHabit(h, idx, tk){
+    const wrap = document.createElement('div');
+    wrap.className = 'habit';
+    wrap.style.setProperty('--hc', `var(--${h.color || COLORS[idx%COLORS.length]})`);
+
+    const hrow = document.createElement('div');
+    hrow.className = 'hrow';
+
+    const em = document.createElement('div');
+    em.className = 'emoji'; em.textContent = h.emoji || '•';
+    em.title = '点一下换图标';
+    em.setAttribute('role','button'); em.tabIndex = 0;
+    const changeEmoji = ()=>{
+      const v = prompt('换一个图标（粘一个 emoji 就行）', h.emoji || '');
+      if(v === null) return;
+      h.emoji = v.trim() || h.emoji; save(); refresh(h);
+    };
+    em.onclick = changeEmoji;
+    em.onkeydown = (e)=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); changeEmoji(); } };
+
+    const nm = document.createElement('div');
+    nm.className = 'name';
+    const b = document.createElement('b'); b.textContent = h.name;
+    b.title = '双击改名';
+    b.ondblclick = ()=>{
+      const inp = document.createElement('input');
+      inp.className = 'rename'; inp.value = h.name;
+      b.replaceWith(inp); inp.focus(); inp.select();
+      const done = (commit)=>{
+        const t = inp.value.trim();
+        if(commit && t) h.name = t;
+        save(); refresh(h);
+      };
+      inp.onblur = ()=>done(true);
+      inp.onkeydown = (e)=>{
+        if(e.key==='Enter'){ e.preventDefault(); done(true); }
+        else if(e.key==='Escape'){ e.preventDefault(); done(false); }
+      };
+    };
+
+    const del = document.createElement('span');
+    del.className='del'; del.textContent='删';
+    del.setAttribute('role','button'); del.tabIndex = 0;
+    del.title = '删掉这个习惯';
+    const doDel = ()=>{ if(confirm('删掉「'+h.name+'」？记录也会一起没。')){
+      delete nodes[h.id];
+      state.habits = state.habits.filter(x=>x.id!==h.id); save(); render(); drawChart();
+    }};
+    del.onclick = doDel;
+    del.onkeydown = (e)=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); doDel(); } };
+    b.appendChild(del);
+
+    const p = planOf(h);
+    const sub = document.createElement('div');
+    sub.className='sub';
+    if(p.type === 'weekly'){
+      const w = weekProgress(h);
+      sub.textContent = `本周 ${w.hit} / ${w.need} 次 · 连续 ${streak(h)} 周`;
+    }else{
+      sub.textContent = `连续 ${streak(h)} 天 · 累计 ${total(h)} 次`;
+    }
+    nm.appendChild(b); nm.appendChild(sub);
+
+    // 右侧：30 天百分比 + 今天按钮
+    const side = document.createElement('div');
+    side.className = 'side';
+    const pct = document.createElement('div');
+    pct.className = 'pct';
+    pct.innerHTML = `<b>${rate(h,30)}%</b><span>近 30 天</span>`;
+    const btn = document.createElement('button');
+    btn.className = 'btn' + (h.log[tk] ? ' on' : '');
+    btn.innerHTML = h.log[tk] ? '✓' : '';
+    btn.setAttribute('aria-label', (h.log[tk]?'取消今天的：':'今天打卡：') + h.name);
+    btn.title = h.log[tk] ? '再点一下取消今天' : '点一下算今天打了';
+    btn.onclick = ()=>toggleDay(h, tk);
+    const lab = document.createElement('div');
+    lab.className = 'btnlab';
+    lab.textContent = h.log[tk] ? '已完成' : '今天';
+    side.appendChild(pct); side.appendChild(btn); side.appendChild(lab);
+
+    const rail = document.createElement('div');
+    rail.className = 'r';
+    rail.appendChild(side);
+
+    hrow.appendChild(em); hrow.appendChild(nm); hrow.appendChild(rail);
+    wrap.appendChild(hrow);
+
+    const hw = document.createElement('div');
+    hw.className = 'heatwrap';
+    hw.appendChild(buildHeat(h, views[h.id] || 'week', tk));
+    wrap.appendChild(hw);
+
+    // 空状态：一次都没打过时给一句话
+    const anyHit = total(h) > 0;
+    if(!anyHit){
+      const e = document.createElement('div');
+      e.className = 'empty';
+      e.textContent = '还没打过。点右边那个圈就是今天。';
+      wrap.appendChild(e);
+    }
+
+    // 工具条：计划（收起）+ 周/月
+    const tools = document.createElement('div');
+    tools.className = 'tools';
+    const planLink = document.createElement('span');
+    planLink.className = 'link';
+    planLink.textContent = '计划 ▾';
+    planLink.setAttribute('role','button'); planLink.tabIndex = 0;
+    const panel = document.createElement('div');
+    panel.className = 'planpanel';
+    panel.appendChild(buildPlan(h));   // 别覆盖 buildPlan 里的 class，否则 chip/星期点失去样式
+    const togglePlan = ()=>{
+      panel.classList.toggle('open');
+      planLink.textContent = panel.classList.contains('open') ? '计划 ▴' : '计划 ▾';
+    };
+    planLink.onclick = togglePlan;
+    planLink.onkeydown = (e)=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); togglePlan(); } };
+
+    const tabs = document.createElement('div');
+    tabs.className = 'viewtabs';
+    tabs.style.marginLeft = 'auto';
+    const cur = views[h.id] || 'week';
+    [['week','周'],['month','月']].forEach(([k,label])=>{
+      const bt = document.createElement('button');
+      bt.textContent = label;
+      bt.setAttribute('aria-pressed', k===cur ? 'true':'false');
+      if(k === cur) bt.className = 'on';
+      bt.onclick = ()=>{ views[h.id] = k; refresh(h); };
+      tabs.appendChild(bt);
+    });
+
+    tools.appendChild(planLink); tools.appendChild(tabs);
+    wrap.appendChild(tools);
+    panel.style.gridColumn = '1 / -1';
+    wrap.appendChild(panel);
+
+    return wrap;
+  }
+
+  function refresh(h){
+    const old = nodes[h.id];
+    if(!old){ render(); return; }
+    const idx = state.habits.indexOf(h);
+    const fresh = renderHabit(h, idx, todayKey());
+    nodes[h.id] = fresh;
+    old.replaceWith(fresh);
+    updateProgress();
+  }
+
+  function updateProgress(){
+    const tk = todayKey();
+    const done = state.habits.filter(h=>h.log[tk]).length;
+    const totalN = state.habits.length;
+    document.getElementById('progress').textContent =
+      totalN ? `今天 ${done} / ${totalN}` : '还没有习惯';
+  }
+
+  function render(){
+    const now = new Date();
+    document.getElementById('today').textContent =
+      `${now.getFullYear()} 年 ${now.getMonth()+1} 月 ${now.getDate()} 日 · 周${WD[now.getDay()]}`;
+
+    const list = document.getElementById('list');
+    list.innerHTML = '';
+    Object.keys(nodes).forEach(k=>delete nodes[k]);
+    const tk = todayKey();
+
+    const frag = document.createDocumentFragment();
+    state.habits.forEach((h, idx)=>{
+      const el = renderHabit(h, idx, tk);
+      nodes[h.id] = el;
+      frag.appendChild(el);
+    });
+    list.appendChild(frag);
+    updateProgress();
+  }
+
+  // ── 12 周柱子图：每周"实打 / 应打"的比例（所有习惯合并）──
+  function weekStats(){
+    const out = [];
+    const now = new Date();
+    for(let w=11; w>=0; w--){
+      const end = new Date(now.getTime() - w*7*DAY);
+      const start = new Date(end.getTime() - 6*DAY);
+      let hit = 0, need = 0;
+      state.habits.forEach(h=>{
+        const p = planOf(h);
+        let c = 0;
+        for(let d=0; d<7; d++){
+          const k = todayKey(new Date(start.getTime() + d*DAY));
+          if(parseKey(k) < parseKey(h.createdAt)) continue;
+          if(!expectedOn(h,k)) continue;
+          if(h.log[k]) c++;
+        }
+        if(p.type === 'weekly'){
+          need += p.times;
+          hit += Math.min(c, p.times);
+          // 本周没打满时，need 仍按 times 算（这就是"欠着"）
+        }else{
+          let e = 0;
+          for(let d=0; d<7; d++){
+            const k = todayKey(new Date(start.getTime() + d*DAY));
+            if(parseKey(k) < parseKey(h.createdAt)) continue;
+            if(expectedOn(h,k)) e++;
+          }
+          need += e; hit += c;
+        }
+      });
+      out.push({start, need, hit, ratio: need ? hit/need : 0});
+    }
+    return out;
+  }
+
+  function drawChart(){
+    const cvs = document.getElementById('chart');
+    if(!cvs) return;
+    const ctx = cvs.getContext('2d');
+    const W = cvs.width, H = cvs.height;
+    ctx.clearRect(0,0,W,H);
+    const data = weekStats();
+    const padL = 10, padB = 28, padT = 8;
+    const bw = (W - padL*2) / data.length;
+
+    // 参考线 0 / 50 / 100
+    const plotH = H - padB - padT;
+    [0, 0.5, 1].forEach((r, i) => {
+      const y = H - padB - plotH * r;
+      ctx.strokeStyle = i === 0 ? '#ddd7cf' : '#eeeae4';
+      ctx.lineWidth = i === 0 ? 2 : 1;
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padL, y); ctx.stroke();
+      ctx.fillStyle = '#b3aca3';
+      ctx.font = '20px sans-serif';
+      ctx.fillText(r === 0 ? '0' : (r === 0.5 ? '50%' : '100%'), W - 64, y - 6);
+    });
+
+    data.forEach((d,i)=>{
+      const x = padL + i*bw + bw*0.18;
+      const w = bw*0.64;
+      const h = Math.max(2, (H - padB - padT) * d.ratio);
+      ctx.fillStyle = d.ratio >= 0.999 ? '#5c7f6e' : (d.ratio >= 0.6 ? '#8fa89b' : '#cbd6cf');
+      ctx.fillRect(x, H - padB - h, w, h);
+      if(i % 2 === 0){
+        ctx.fillStyle = '#a8a299';
+        ctx.font = '22px sans-serif';
+        ctx.fillText(`${d.start.getMonth()+1}/${d.start.getDate()}`, x - 4, H - 8);
+      }
+    });
+
+    const tot = data.reduce((a,b)=>({hit:a.hit+b.hit, need:a.need+b.need}), {hit:0,need:0});
+    const pct = tot.need ? Math.round(tot.hit*100/tot.need) : 0;
+    document.getElementById('chartlegend').textContent =
+      `12 周合计 ${tot.hit} / ${tot.need}（${pct}%）；深绿=全勤，浅绿=六成以上，灰=不足`;
+  }
+
+  document.getElementById('add').onclick = ()=>{
+    const inp = document.getElementById('newName');
+    const v = inp.value.trim();
+    if(!v) return;
+    state.habits.push({
+      id:'h'+Date.now(),
+      emoji: EMOJIS[Math.floor(Math.random()*EMOJIS.length)],
+      name:v, createdAt:todayKey(), log:{},
+      color: COLORS[state.habits.length % COLORS.length],
+      plan:{type:'daily'}
+    });
+    inp.value=''; save(); render(); drawChart();
+  };
+  document.getElementById('newName').addEventListener('keydown', e=>{
+    if(e.key==='Enter') document.getElementById('add').click();
+  });
+
+  document.getElementById('export').onclick = ()=>{
+    const blob = new Blob([JSON.stringify(state,null,2)], {type:'application/json'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = '打卡备份_'+todayKey()+'.json';
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 3000);
+  };
+
+  document.getElementById('import').onclick = ()=>{
+    const inp = document.createElement('input');
+    inp.type='file'; inp.accept='.json';
+    inp.onchange = ()=>{
+      const f = inp.files[0]; if(!f) return;
+      const r = new FileReader();
+      r.onload = ()=>{
+        try{
+          const s = JSON.parse(r.result);
+          if(!s || !Array.isArray(s.habits)) throw new Error('格式不对');
+          if(!confirm('用这份备份覆盖现在的记录？')) return;
+          s.habits.forEach((h,i)=>{ if(!h.color) h.color = COLORS[i%COLORS.length]; planOf(h); });
+          state = s; save(); render(); drawChart();
+        }catch(e){ alert('读不了这份文件：'+e.message); }
+      };
+      r.readAsText(f);
+    };
+    inp.click();
+  };
+
+  document.getElementById('reset').onclick = ()=>{
+    if(!confirm('清空所有打卡记录？这个不能撤销（可以先导出一份）。')) return;
+    state = { v:1, habits: DEFAULT.map((h,i)=>({
+      id:'h'+i, emoji:h.emoji, name:h.name, createdAt:todayKey(), log:{},
+      color:COLORS[i%COLORS.length], plan:{type:'daily'} }))};
+    save(); render(); drawChart();
+  };
+
+  paintSky(true);
+  setInterval(()=>{ if(skyMode==='auto') paintSky(false); }, 5*60*1000);   // 每 5 分钟看一眼钟
+  const chipsBox = document.getElementById('skyChips');
+  if(chipsBox){
+    Object.keys(PALETTES).forEach(k=>{
+      const c = document.createElement('span');
+      c.className = 'chip' + (k === skyMode ? ' on' : '');
+      c.dataset.mode = k;
+      c.innerHTML = `<i style="background:${PALETTES[k].dot}"></i>${PALETTES[k].label}`;
+      c.onclick = ()=>setSkyMode(k);
+      chipsBox.appendChild(c);
+    });
+  }
+  render();
+  drawChart();
+
+  // 从 http 打开时才注册 service worker（file:// 装不了）
+  if('serviceWorker' in navigator && location.protocol === 'http:'){
+    navigator.serviceWorker.register('打卡sw.js').catch(()=>{});
+  }
+})();
+</script>
+</body>
+</html>

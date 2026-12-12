@@ -1,0 +1,16 @@
+{
+  "name": "打卡",
+  "short_name": "打卡",
+  "start_url": "./打卡.html",
+  "display": "standalone",
+  "background_color": "#f6f4f1",
+  "theme_color": "#f6f4f1",
+  "icons": [
+    {
+      "src": "打卡图标.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
